@@ -122,7 +122,7 @@ router.get('/', async (req, res) => {
                     name: 'cta_url',
                     buttonParamsJson: JSON.stringify({
                         display_text: 'Visit Bot Repo',
-                        url: 'https://github.com/Mayelprince/PRINCE-MDXI'
+                        url: 'https://github.com/HayMosh1116/HAYWHY_BOTV2'
                     })
                 },
                 {
