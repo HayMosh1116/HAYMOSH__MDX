@@ -93,8 +93,13 @@ router.get('/', async (req, res) => {
     let reconnecting = false;
     let sessionExported = false;
     let pairCodeRequested = false;
+    const pairingRequestId = crypto.randomBytes(4).toString('hex');
+    let socketAttempt = 0;
 
     async function PRINCE_PAIR_CODE() {
+    socketAttempt++;
+    const currentSocketAttempt = socketAttempt;
+    console.log(`[PAIR:${pairingRequestId}] Starting socket attempt ${currentSocketAttempt}; reconnect ${reconnectCount}/3`);
     const { version } = await fetchLatestBaileysVersion();
         await fs.mkdir(authPath, { recursive: true, mode: 0o700 });
         await fs.chmod(authPath, 0o700);
@@ -130,6 +135,22 @@ router.get('/', async (req, res) => {
             });
             Prince.ev.on("connection.update", async (s) => {
                 const { connection, lastDisconnect, qr } = s;
+                if (connection || qr || lastDisconnect) {
+                    const disconnectError = lastDisconnect?.error;
+                    const disconnectCode = disconnectError?.output?.statusCode
+                        ?? disconnectError?.data?.statusCode
+                        ?? disconnectError?.statusCode
+                        ?? null;
+                    console.log(`[PAIR:${pairingRequestId}] Socket attempt ${currentSocketAttempt} update`, {
+                        connection: connection || 'connecting',
+                        qrReceived: Boolean(qr),
+                        credentialsRegistered: Boolean(Prince.authState.creds.registered),
+                        disconnectCode,
+                        disconnectName: disconnectError?.name || null,
+                        disconnectMessage: disconnectError?.message || null,
+                        disconnectData: disconnectError?.data || null
+                    });
+                }
 
                 // Ask for the phone-number pairing code only after Baileys signals
                 // that the socket is ready. Do not supply a custom code: Baileys
@@ -188,7 +209,7 @@ router.get('/', async (req, res) => {
                     if (reconnectCount < 3) {
                         reconnecting = true;
                         reconnectCount++;
-                        console.log('Reconnecting... attempt ' + reconnectCount + '/3');
+                        console.log(`[PAIR:${pairingRequestId}] Reconnecting after socket attempt ${currentSocketAttempt}; retry ${reconnectCount}/3`);
                         await delay(5000);
                         reconnecting = false;
                         try {
@@ -204,7 +225,7 @@ router.get('/', async (req, res) => {
                         }
                     } else {
                         retrievalRecord.status = 'failed';
-                        console.log('Max reconnect attempts reached, giving up.');
+                        console.error(`[PAIR:${pairingRequestId}] Max reconnect attempts reached after socket attempt ${currentSocketAttempt}; giving up.`);
                         if (!responseSent && !res.headersSent) {
                             res.status(500).json({ code: 'Service is Currently Unavailable' });
                             responseSent = true;
