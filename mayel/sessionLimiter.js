@@ -1,4 +1,6 @@
-const DEFAULT_MAX_ACTIVE = 3;
+// QR and phone-code routes share one auth-session workspace on this service.
+// Keep one pairing operation active at a time to avoid overlapping handshakes.
+const DEFAULT_MAX_ACTIVE = 1;
 const DEFAULT_MAX_PER_IP = 4;
 const DEFAULT_WINDOW_MS = 10 * 60 * 1000;
 const activeById = new Set();
