@@ -15,6 +15,7 @@
   "license": "GPL-3.0 license",
   "dependencies": {
     "@whiskeysockets/baileys": "npm:baileys@6.7.24",
+    "adm-zip": "^0.5.10",
     "gifted-btns": "1.0.2",
     "body-parser": "1.20.9",
     "express": "4.22.3",
