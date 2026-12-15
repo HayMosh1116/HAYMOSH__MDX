@@ -49,7 +49,7 @@ function createZip(files) {
     central.writeUInt32LE(compressed.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
-    central.writeUInt32LE(0o100600 << 16, 38);
+    central.writeUInt32LE((0o100600 * 0x10000) >>> 0, 38);
     central.writeUInt32LE(offset, 42);
     centralParts.push(central, name);
     offset += local.length + name.length + compressed.length;
