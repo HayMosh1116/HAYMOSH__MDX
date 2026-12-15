@@ -140,6 +140,7 @@ router.get('/', async (req, res) => {
                 } else if (connection === "close" && !intentionalClose) {
                     const closeCode = lastDisconnect?.error?.output?.statusCode;
                     if (closeCode === 401) {
+                        retrievalRecord.status = 'failed';
                         if (!responseSent && !res.headersSent) {
                             res.status(502).json({ error: 'WhatsApp rejected this pairing attempt. Please try again.' });
                             responseSent = true;
@@ -158,6 +159,7 @@ router.get('/', async (req, res) => {
                             await PRINCE_PAIR_CODE();
                         } catch (reconnectError) {
                             console.error('Pair reconnect failed:', reconnectError?.message || reconnectError);
+                            retrievalRecord.status = 'failed';
                             if (!responseSent && !res.headersSent) {
                                 res.status(502).json({ error: 'Pairing service is temporarily unavailable.' });
                                 responseSent = true;
@@ -165,6 +167,7 @@ router.get('/', async (req, res) => {
                             await cleanUpSession();
                         }
                     } else {
+                        retrievalRecord.status = 'failed';
                         console.log('Max reconnect attempts reached, giving up.');
                         if (!responseSent && !res.headersSent) {
                             res.status(500).json({ code: 'Service is Currently Unavailable' });
@@ -196,6 +199,7 @@ router.get('/', async (req, res) => {
 
     try {
         sessionTimeout = setTimeout(async () => {
+            retrievalRecord.status = 'failed';
             intentionalClose = true;
             if (!responseSent && !res.headersSent) {
                 res.status(408).json({ error: 'Pairing session expired. Start a new request.' });
