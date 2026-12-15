@@ -75,7 +75,7 @@ async function collectFiles(root, current = root, files = []) {
     }
     if (!entry.isFile()) continue;
     const relativePath = path.relative(root, absolutePath).split(path.sep).join('/');
-    if (!/^[A-Za-z0-9._/-]+\\.json$/.test(relativePath) ||
+    if (!/^[A-Za-z0-9._/-]+\.json$/.test(relativePath) ||
         relativePath.split('/').some(part => !part || part === '.' || part === '..')) {
       throw new Error('Unexpected file in auth state');
     }
