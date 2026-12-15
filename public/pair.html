@@ -660,6 +660,12 @@
         <div id="result">
             <p id="result-label">Your pairing code is:</p>
             <div id="pair-code"></div>
+            <div id="session-result" style="display:none; margin-top:1.5rem; text-align:left;">
+                <p style="margin-bottom:.75rem;">Your session ID is ready. Copy it into your bot host's SESSION_ID variable.</p>
+                <textarea id="session-token" readonly spellcheck="false" style="width:100%; min-height:110px; padding:12px; border-radius:10px; background:var(--input-bg); color:var(--text); border:1px solid var(--card-border); font-size:.85rem; overflow-wrap:anywhere;"></textarea>
+                <button id="copy-session-btn" class="action-btn copy-btn" style="width:100%; margin-top:.75rem;" type="button"><i class="fas fa-copy"></i> COPY SESSION ID</button>
+            </div>
+            <p id="session-status" style="display:none; margin-top:1rem;" aria-live="polite"></p>
             <p>Enter this code in your WhatsApp linked devices</p>
             
             <div class="action-buttons">
@@ -729,6 +735,10 @@
         const phoneNumberInput = document.getElementById('phone-number');
         const resultDiv = document.getElementById('result');
         const pairCodeDiv = document.getElementById('pair-code');
+        const sessionResult = document.getElementById('session-result');
+        const sessionTokenField = document.getElementById('session-token');
+        const copySessionButton = document.getElementById('copy-session-btn');
+        const sessionStatus = document.getElementById('session-status');
         const resultLabel = document.getElementById('result-label');
         const copyButton = document.getElementById('copy-btn');
         const errorMessage = document.getElementById('error-message');
@@ -780,6 +790,14 @@
                 copyButton.disabled = false;
                 resultDiv.style.display = 'block';
                 resultDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                sessionResult.style.display = 'none';
+                sessionStatus.style.display = 'block';
+                sessionStatus.textContent = 'Waiting for WhatsApp to finish linking and prepare your session ID...';
+                if (typeof data.retrievalId === 'string' && /^[a-f0-9]{48}$/.test(data.retrievalId)) {
+                    await retrieveSession(data.retrievalId);
+                } else {
+                    throw new Error('The server did not provide a secure session retrieval reference. Please refresh and try again.');
+                }
             } catch (error) {
                 resultLabel.textContent = 'Could not generate a pairing code';
                 pairCodeDiv.textContent = error.message || 'Service error. Please try again.';
@@ -807,6 +825,46 @@
                 successMessage.style.display = 'block';
             }
         });
+
+        copySessionButton.addEventListener('click', async () => {
+            const token = sessionTokenField.value;
+            if (!token) return;
+            try {
+                await navigator.clipboard.writeText(token);
+                sessionStatus.textContent = 'Session ID copied. Keep it secret and paste it into your bot host SESSION_ID variable.';
+            } catch (_) {
+                sessionStatus.textContent = 'Clipboard unavailable. Select the session ID and copy it manually.';
+                sessionTokenField.focus();
+                sessionTokenField.select();
+            }
+        });
+
+        async function retrieveSession(retrievalId) {
+            for (let attempt = 0; attempt < 140; attempt++) {
+                try {
+                    const response = await fetch('/code/session/' + encodeURIComponent(retrievalId), {
+                        cache: 'no-store',
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    if (response.status === 202) {
+                        await new Promise(resolve => setTimeout(resolve, 1500));
+                        continue;
+                    }
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok || typeof data.sessionToken !== 'string' || !data.sessionToken) {
+                        throw new Error(data.error || 'Session generation failed. Please start a new pairing request.');
+                    }
+                    sessionTokenField.value = data.sessionToken;
+                    sessionResult.style.display = 'block';
+                    sessionStatus.textContent = 'Session ID generated successfully. Copy it and keep it private.';
+                    return;
+                } catch (error) {
+                    sessionStatus.textContent = error.message || 'Could not retrieve the session ID. Please try again.';
+                    return;
+                }
+            }
+            sessionStatus.textContent = 'Session generation timed out. Please start a new pairing request.';
+        }
 
         // Input sanitization
         phoneNumberInput.addEventListener('input', (e) => {
