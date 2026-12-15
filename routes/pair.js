@@ -1,7 +1,6 @@
 const { 
     princeId,
     removeFile,
-    generateRandomCode
 } = require('../mayel');
 const express = require('express');
 const fs = require('fs').promises;
@@ -93,6 +92,7 @@ router.get('/', async (req, res) => {
     let intentionalClose = false;
     let reconnecting = false;
     let sessionExported = false;
+    let pairCodeRequested = false;
 
     async function PRINCE_PAIR_CODE() {
     const { version } = await fetchLatestBaileysVersion();
@@ -108,7 +108,6 @@ router.get('/', async (req, res) => {
                 },
                 printQRInTerminal: false,
                 logger: pino({ level: "fatal" }).child({ level: "fatal" }),
-                browser: Browsers.macOS("HAYWHY_APEX"),
                 syncFullHistory: false,
                 generateHighQualityLinkPreview: true,
                 shouldIgnoreJid: jid => !!jid?.endsWith('@g.us'),
@@ -128,7 +127,30 @@ router.get('/', async (req, res) => {
                 });
             });
             Prince.ev.on("connection.update", async (s) => {
-                const { connection, lastDisconnect } = s;
+                const { connection, lastDisconnect, qr } = s;
+
+                // Ask for the phone-number pairing code only after Baileys signals
+                // that the socket is ready. Do not supply a custom code: Baileys
+                // generates a protocol-compatible code itself.
+                if (qr && !Prince.authState.creds.registered && !pairCodeRequested && !intentionalClose) {
+                    pairCodeRequested = true;
+                    try {
+                        const code = await Prince.requestPairingCode(num);
+                        if (!responseSent && !res.headersSent) {
+                            res.json({ code, retrievalId });
+                            responseSent = true;
+                        }
+                    } catch (pairCodeError) {
+                        pairCodeRequested = false;
+                        console.error('[PAIR] Pairing-code request failed:', pairCodeError?.message || pairCodeError);
+                        retrievalRecord.status = 'failed';
+                        if (!responseSent && !res.headersSent) {
+                            res.status(502).json({ error: 'WhatsApp did not accept the pairing-code request. Please try again.' });
+                            responseSent = true;
+                        }
+                        await cleanUpSession();
+                    }
+                }
 
                 if (connection === "open") {
                     if (sessionExported) return;
@@ -190,18 +212,8 @@ router.get('/', async (req, res) => {
                 }
             });
 
-            if (!Prince.authState.creds.registered) {
-                await delay(1500);
-                // Do not inspect Prince.ws.readyState here: Baileys' socket wrapper
-                // does not guarantee that property is exposed as the native WebSocket
-                // numeric state. That check can return early forever, leaving the page
-                // loading without ever requesting a pairing code.
-                const code = await Prince.requestPairingCode(num, generateRandomCode());
-                if (!responseSent && !res.headersSent) {
-                    res.json({ code, retrievalId });
-                    responseSent = true;
-                }
-            }
+            // Pairing-code request is triggered by the qr update below, not here.
+            // Calling immediately after socket creation can race the WebSocket handshake.
 
         } catch (err) {
             console.error("Main error:", err);
