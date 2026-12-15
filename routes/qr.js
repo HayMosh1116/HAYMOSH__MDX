@@ -3,6 +3,10 @@ const {
     removeFile
 } = require('../mayel');
 const QRCode = require('qrcode');
+const crypto = require('crypto');
+const pairRouter = require('./pair');
+const sessionExports = pairRouter.sessionExports;
+const SESSION_EXPORT_TTL_MS = 5 * 60 * 1000;
 const express = require('express');
 const path = require('path');
 const fs = require('fs').promises;
@@ -25,6 +29,12 @@ router.get('/', async (req, res) => {
     res.set('Pragma', 'no-cache');
     const releaseSlot = acquireAuthSession(req.ip);
     if (!releaseSlot) return res.status(429).send('Too many pairing attempts. Wait a few minutes and try again.');
+    const retrievalId = crypto.randomBytes(24).toString('hex');
+    const retrievalRecord = { status: 'pending', expiresAt: Date.now() + SESSION_EXPORT_TTL_MS };
+    sessionExports.set(retrievalId, retrievalRecord);
+    const retrievalExpiry = setTimeout(() => sessionExports.delete(retrievalId), SESSION_EXPORT_TTL_MS);
+    retrievalExpiry.unref?.();
+
     const id = princeId();
     const authPath = path.join(sessionDir, id);
     let responseSent = false;
@@ -53,6 +63,7 @@ router.get('/', async (req, res) => {
     let reconnectCount = 0;
     let intentionalClose = false;
     let reconnecting = false;
+    let sessionExported = false;
 
     async function PRINCE_QR_CODE() {
         const { version } = await fetchLatestBaileysVersion();
@@ -194,6 +205,33 @@ router.get('/', async (req, res) => {
                                         </div>
                                     </div>
                                     <p>Scan this QR code with your phone to connect</p>
+                                    <p id="session-status">Waiting for WhatsApp connection…</p>
+                                    <textarea id="session-token" readonly style="display:none;width:100%;min-height:120px;"></textarea>
+                                    <button id="copy-session" class="back-btn" style="display:none">COPY SESSION ID</button>
+                                    <script>
+                                      const retrievalId = '${retrievalId}';
+                                      const statusEl = document.getElementById('session-status');
+                                      const tokenEl = document.getElementById('session-token');
+                                      const copyBtn = document.getElementById('copy-session');
+                                      let polls = 0;
+                                      const poll = async () => {
+                                        try {
+                                          const r = await fetch('/code/session/' + retrievalId, { cache: 'no-store' });
+                                          const data = await r.json();
+                                          if (r.status === 202 && polls++ < 200) return setTimeout(poll, 1500);
+                                          if (r.ok && data.sessionToken) {
+                                            tokenEl.value = data.sessionToken; tokenEl.style.display = 'block';
+                                            copyBtn.style.display = 'inline-block';
+                                            statusEl.textContent = 'Session ID ready. Copy it into your bot host SESSION_ID.';
+                                          } else { statusEl.textContent = data.error || 'Session generation failed. Generate a new QR session.'; }
+                                        } catch (_) { statusEl.textContent = 'Unable to retrieve session. Refresh and try again.'; }
+                                      };
+                                      copyBtn.addEventListener('click', async () => {
+                                        try { await navigator.clipboard.writeText(tokenEl.value); statusEl.textContent = 'Session ID copied. Paste it into your bot host SESSION_ID.'; }
+                                        catch (_) { tokenEl.select(); document.execCommand('copy'); statusEl.textContent = 'Copy the selected session ID and paste it into SESSION_ID.'; }
+                                      });
+                                      poll();
+                                    </script>
                                     <a href="./" class="back-btn">Back</a>
                                 </div>
                                 <script>
@@ -220,17 +258,19 @@ router.get('/', async (req, res) => {
                 }
 
                 if (connection === "open") {
-                    await delay(10000);
-
+                    if (sessionExported) return;
+                    sessionExported = true;
                     try {
+                        await delay(10000);
                         const sessionToken = await serializeSessionDirectory(authPath);
-                        await Prince.sendMessage(Prince.user.id, { text: sessionToken });
-
-                        await delay(2000);
+                        retrievalRecord.status = 'ready';
+                        retrievalRecord.sessionToken = sessionToken;
+                        await delay(1000);
                         intentionalClose = true;
-                        await Prince.ws.close();
-                    } catch (sendError) {
-                        console.error("Error sending session:", sendError);
+                        try { await Prince.ws.close(); } catch (_) {}
+                    } catch (sessionError) {
+                        console.error("QR session processing failed:", sessionError?.message || sessionError);
+                        retrievalRecord.status = 'failed';
                     } finally {
                         await cleanUpSession();
                     }
@@ -238,6 +278,7 @@ router.get('/', async (req, res) => {
                 } else if (connection === "close" && !intentionalClose) {
                     const closeCode = lastDisconnect?.error?.output?.statusCode;
                     if (closeCode === 401) {
+                        retrievalRecord.status = 'failed';
                         if (!responseSent && !res.headersSent) {
                             res.status(502).json({ error: 'WhatsApp rejected this pairing attempt. Please try again.' });
                             responseSent = true;
@@ -256,6 +297,7 @@ router.get('/', async (req, res) => {
                             await PRINCE_QR_CODE();
                         } catch (reconnectError) {
                             console.error('QR reconnect failed:', reconnectError?.message || reconnectError);
+                            retrievalRecord.status = 'failed';
                             if (!responseSent && !res.headersSent) {
                                 res.status(502).send('QR pairing service is temporarily unavailable.');
                                 responseSent = true;
@@ -263,6 +305,7 @@ router.get('/', async (req, res) => {
                             await cleanUpSession();
                         }
                     } else {
+                        retrievalRecord.status = 'failed';
                         console.log('QR max reconnect attempts reached.');
                         if (!responseSent && !res.headersSent) {
                             res.status(500).json({ code: 'QR Service is Currently Unavailable' });
@@ -274,6 +317,7 @@ router.get('/', async (req, res) => {
             });
         } catch (err) {
             console.error("Main error:", err);
+            retrievalRecord.status = 'failed';
             if (!responseSent) {
                 res.status(500).json({ code: "QR Service is Currently Unavailable" });
                 responseSent = true;
@@ -284,6 +328,7 @@ router.get('/', async (req, res) => {
 
     try {
         sessionTimeout = setTimeout(async () => {
+            retrievalRecord.status = 'failed';
             intentionalClose = true;
             if (!responseSent && !res.headersSent) {
                 res.status(408).send('QR pairing session expired. Start a new request.');
@@ -296,6 +341,7 @@ router.get('/', async (req, res) => {
         await PRINCE_QR_CODE();
     } catch (finalError) {
         console.error("Final error:", finalError);
+        retrievalRecord.status = 'failed';
         await cleanUpSession();
         if (!responseSent) {
             res.status(500).json({ code: "Service Error" });
