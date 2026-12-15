@@ -1,6 +1,6 @@
 // QR and phone-code routes share one auth-session workspace on this service.
-// Keep one pairing operation active at a time to avoid overlapping handshakes.
-const DEFAULT_MAX_ACTIVE = 1;
+// Baileys pairing handshakes may overlap safely up to the documented service limit.
+const DEFAULT_MAX_ACTIVE = 3;
 const DEFAULT_MAX_PER_IP = 4;
 const DEFAULT_WINDOW_MS = 10 * 60 * 1000;
 const activeById = new Set();
@@ -15,8 +15,14 @@ function positiveLimit(value, fallback) {
 function acquireAuthSession(ip, options = {}) {
   const now = Date.now();
   const maxActive = positiveLimit(options.maxActive ?? process.env.MAX_AUTH_SESSIONS, DEFAULT_MAX_ACTIVE);
-  const maxPerIp = positiveLimit(options.maxPerIp, DEFAULT_MAX_PER_IP);
-  const windowMs = positiveLimit(options.windowMs, DEFAULT_WINDOW_MS);
+  const maxPerIp = positiveLimit(
+    options.maxPerIp ?? process.env.MAX_AUTH_SESSIONS_PER_IP,
+    DEFAULT_MAX_PER_IP
+  );
+  const windowMs = positiveLimit(
+    options.windowMs ?? process.env.AUTH_SESSION_WINDOW_MS,
+    DEFAULT_WINDOW_MS
+  );
   const clientIp = String(ip || 'unknown').slice(0, 100);
   const recent = (requestsByIp.get(clientIp) || []).filter(time => now - time < windowMs);
   if (recent.length >= maxPerIp || activeById.size >= maxActive) {

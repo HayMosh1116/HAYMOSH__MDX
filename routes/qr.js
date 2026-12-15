@@ -22,16 +22,27 @@ const {
     fetchLatestBaileysVersion
 } = require("@whiskeysockets/baileys");
 const sessionDir = path.join(__dirname, "session");
+const qrCodes = new Map();
 
+router.get('/image/:id', (req, res) => {
+    const qr = qrCodes.get(req.params.id);
+    if (!qr) return res.status(404).json({ error: 'QR code is not currently available.' });
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    return res.json({ qr });
+});
 
 router.get('/', async (req, res) => {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.set('Pragma', 'no-cache');
     const releaseSlot = acquireAuthSession(req.ip);
-    if (!releaseSlot) return res.status(429).send('Too many pairing attempts. Wait a few minutes and try again.');
+    if (!releaseSlot) {
+        res.set('Retry-After', '60');
+        return res.status(429).send('Too many pairing attempts are active. Wait for one to finish, then try again.');
+    }
     const retrievalId = crypto.randomBytes(24).toString('hex');
     const retrievalRecord = { status: 'pending', expiresAt: Date.now() + SESSION_EXPORT_TTL_MS };
     sessionExports.set(retrievalId, retrievalRecord);
+    qrCodes.set(retrievalId, null);
     const retrievalExpiry = setTimeout(() => sessionExports.delete(retrievalId), SESSION_EXPORT_TTL_MS);
     retrievalExpiry.unref?.();
 
@@ -59,6 +70,7 @@ router.get('/', async (req, res) => {
             } catch (cleanupError) {
                 console.error('QR session cleanup error:', cleanupError?.message || cleanupError);
             } finally {
+                qrCodes.delete(retrievalId);
                 sessionCleanedUp = true;
                 releaseSlot();
             }
@@ -98,10 +110,11 @@ router.get('/', async (req, res) => {
             Prince.ev.on("connection.update", async (s) => {
                 const { connection, lastDisconnect, qr } = s;
                 
-                if (qr && !responseSent) {
+                if (qr) {
                     try {
                     const qrImage = await QRCode.toDataURL(qr);
-                    if (!res.headersSent) {
+                    qrCodes.set(retrievalId, qrImage);
+                    if (!responseSent && !res.headersSent) {
                         res.send(`
                             <!DOCTYPE html>
                             <html>
@@ -213,7 +226,7 @@ router.get('/', async (req, res) => {
                                     <h1>HAYWHY_MDX QR CODE</h1>
                                     <div class="qr-container">
                                         <div class="qr-code pulse">
-                                            <img src="${qrImage}" alt="QR Code"/>
+                                            <img id="qr-image" src="${qrImage}" alt="QR Code"/>
                                         </div>
                                     </div>
                                     <p>Scan this QR code with your phone to connect</p>
@@ -225,24 +238,37 @@ router.get('/', async (req, res) => {
                                       const statusEl = document.getElementById('session-status');
                                       const tokenEl = document.getElementById('session-token');
                                       const copyBtn = document.getElementById('copy-session');
+                                      const qrImage = document.getElementById('qr-image');
                                       let polls = 0;
+                                      const refreshQr = async () => {
+                                        try {
+                                          const r = await fetch('/qr/image/' + retrievalId, { cache: 'no-store' });
+                                          if (r.ok) { const data = await r.json(); if (data.qr) qrImage.src = data.qr; }
+                                        } catch (_) {}
+                                        if (!tokenEl.value) setTimeout(refreshQr, 10000);
+                                      };
                                       const poll = async () => {
                                         try {
                                           const r = await fetch('/code/session/' + retrievalId, { cache: 'no-store' });
                                           const data = await r.json();
                                           if (r.status === 202 && polls++ < 200) return setTimeout(poll, 1500);
+                                          if ((r.status >= 500 || r.status === 429) && polls++ < 200) return setTimeout(poll, 2000);
                                           if (r.ok && data.sessionToken) {
                                             tokenEl.value = data.sessionToken; tokenEl.style.display = 'block';
                                             copyBtn.style.display = 'inline-block';
                                             statusEl.textContent = 'Session ID ready. Copy it into your bot host SESSION_ID.';
                                           } else { statusEl.textContent = data.error || 'Session generation failed. Generate a new QR session.'; }
-                                        } catch (_) { statusEl.textContent = 'Unable to retrieve session. Refresh and try again.'; }
+                                        } catch (_) {
+                                          if (polls++ < 200) return setTimeout(poll, 2000);
+                                          statusEl.textContent = 'Unable to retrieve session. Refresh and try again.';
+                                        }
                                       };
                                       copyBtn.addEventListener('click', async () => {
                                         try { await navigator.clipboard.writeText(tokenEl.value); statusEl.textContent = 'Session ID copied. Paste it into your bot host SESSION_ID.'; }
                                         catch (_) { tokenEl.select(); document.execCommand('copy'); statusEl.textContent = 'Copy the selected session ID and paste it into SESSION_ID.'; }
                                       });
                                       poll();
+                                      refreshQr();
                                     </script>
                                     <a href="./" class="back-btn">Back</a>
                                 </div>

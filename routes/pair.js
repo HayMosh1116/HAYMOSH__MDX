@@ -39,6 +39,8 @@ router.get('/session/:id', (req, res) => {
         sessionExports.delete(req.params.id);
         return res.status(500).json({ error: 'Session generation failed. Please generate a new session.' });
     }
+    // Delete only after the token has been copied into the response payload.
+    // A second poll then correctly receives 410 instead of an empty success.
     sessionExports.delete(req.params.id);
     return res.json({ sessionToken: record.sessionToken });
 });
@@ -51,7 +53,10 @@ router.get('/', async (req, res) => {
         return res.status(400).json({ error: 'Enter a valid phone number with country code (10–15 digits).' });
     }
     const releaseSlot = acquireAuthSession(req.ip);
-    if (!releaseSlot) return res.status(429).json({ error: 'Too many pairing attempts. Wait a few minutes and try again.' });
+    if (!releaseSlot) {
+        res.set('Retry-After', '60');
+        return res.status(429).json({ error: 'Too many pairing attempts are active. Wait for one to finish, then try again.' });
+    }
     const retrievalId = crypto.randomBytes(24).toString('hex');
     const retrievalRecord = { status: 'pending', expiresAt: Date.now() + SESSION_EXPORT_TTL_MS };
     sessionExports.set(retrievalId, retrievalRecord);

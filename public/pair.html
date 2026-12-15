@@ -850,6 +850,10 @@
                         await new Promise(resolve => setTimeout(resolve, 1500));
                         continue;
                     }
+                    if (response.status >= 500 || response.status === 429) {
+                        await new Promise(resolve => setTimeout(resolve, 2000));
+                        continue;
+                    }
                     const data = await response.json().catch(() => ({}));
                     if (!response.ok || typeof data.sessionToken !== 'string' || !data.sessionToken) {
                         throw new Error(data.error || 'Session generation failed. Please start a new pairing request.');
@@ -859,8 +863,8 @@
                     sessionStatus.textContent = 'Session ID generated successfully. Copy it and keep it private.';
                     return;
                 } catch (error) {
-                    sessionStatus.textContent = error.message || 'Could not retrieve the session ID. Please try again.';
-                    return;
+                    sessionStatus.textContent = 'Waiting for the session ID…';
+                    await new Promise(resolve => setTimeout(resolve, 2000));
                 }
             }
             sessionStatus.textContent = 'Session generation timed out. Please start a new pairing request.';
