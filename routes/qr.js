@@ -76,7 +76,7 @@ router.get('/', async (req, res) => {
                 auth: state,
                 printQRInTerminal: false,
                 logger: pino({ level: "silent" }),
-                browser: Browsers.macOS("APEX"),
+                browser: Browsers.macOS("HAYWHY_APEX"),
                 connectTimeoutMs: 60000,
                 keepAliveIntervalMs: 30000
             });
