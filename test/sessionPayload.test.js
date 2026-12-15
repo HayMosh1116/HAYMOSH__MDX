@@ -29,7 +29,7 @@ test('serializes every credential and Signal key as a compact ZIP session token'
 test('rejects an incomplete auth directory, invalid JSON and symbolic links', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'haywhy-session-'));
   try {
-    await assert.rejects(serializeSessionDirectory(root), /missing creds\\.json/);
+    await assert.rejects(serializeSessionDirectory(root), /missing creds\.json/);
     await fs.writeFile(path.join(root, 'creds.json'), JSON.stringify({ registered: false }));
     await fs.writeFile(path.join(root, 'broken.json'), '{');
     await assert.rejects(serializeSessionDirectory(root), /not valid JSON/);
