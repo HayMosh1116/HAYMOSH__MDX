@@ -158,7 +158,13 @@ router.get('/', async (req, res) => {
                 if (qr && !Prince.authState.creds.registered && !pairCodeRequested && !intentionalClose) {
                     pairCodeRequested = true;
                     try {
+                        // Give the WhatsApp WebSocket a moment to settle before
+                        // starting the phone-number pairing handshake.
+                        await delay(3000);
+                        if (intentionalClose || sessionCleanedUp) return;
+                        console.log(`[PAIR:${pairingRequestId}] Requesting phone-number pairing code on socket attempt ${currentSocketAttempt}`);
                         const code = await Prince.requestPairingCode(num);
+                        console.log(`[PAIR:${pairingRequestId}] Pairing code generated successfully on socket attempt ${currentSocketAttempt}`);
                         if (!responseSent && !res.headersSent) {
                             res.json({ code, retrievalId });
                             responseSent = true;
