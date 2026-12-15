@@ -65,6 +65,8 @@ router.get('/', async (req, res) => {
     let sessionCleanedUp = false;
     let sessionTimeout;
     let activeSocket;
+    // Serialize credential writes and wait for them before removing the auth directory.
+    let credsSaveQueue = Promise.resolve();
 
     async function cleanUpSession() {
         if (!sessionCleanedUp) {
@@ -73,6 +75,9 @@ router.get('/', async (req, res) => {
                 intentionalClose = true;
                 try { await activeSocket.ws.close(); } catch (_) {}
             }
+            // Closing the socket can trigger one final creds.update. Let every queued
+            // write finish before deleting the directory it writes into.
+            await credsSaveQueue.catch(() => {});
             try {
                 await removeFile(authPath);
             } catch (cleanupError) {
@@ -114,7 +119,14 @@ router.get('/', async (req, res) => {
             });
             activeSocket = Prince;
 
-            Prince.ev.on('creds.update', saveCreds);
+            Prince.ev.on('creds.update', () => {
+                credsSaveQueue = credsSaveQueue.then(async () => {
+                    await fs.mkdir(authPath, { recursive: true, mode: 0o700 });
+                    await saveCreds();
+                }).catch((error) => {
+                    console.error('[AUTH] Credential save failed:', error?.message || error);
+                });
+            });
             Prince.ev.on("connection.update", async (s) => {
                 const { connection, lastDisconnect } = s;
 
@@ -180,10 +192,18 @@ router.get('/', async (req, res) => {
 
             if (!Prince.authState.creds.registered) {
                 await delay(1500);
-                const code = await Prince.requestPairingCode(num, generateRandomCode());
-                if (!responseSent && !res.headersSent) {
-                    res.json({ code, retrievalId });
-                    responseSent = true;
+                // The socket may have closed during the initial delay. Do not request
+                // a pairing code on a dead connection; the close handler owns reconnects.
+                if (Prince.ws?.readyState !== 1) return;
+                try {
+                    const code = await Prince.requestPairingCode(num, generateRandomCode());
+                    if (!responseSent && !res.headersSent) {
+                        res.json({ code, retrievalId });
+                        responseSent = true;
+                    }
+                } catch (pairCodeError) {
+                    if (Prince.ws?.readyState === 1) throw pairCodeError;
+                    console.warn('[PAIR] Socket closed before pairing code was ready; waiting for reconnect.');
                 }
             }
 
