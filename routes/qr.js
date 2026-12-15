@@ -274,6 +274,7 @@ router.get('/', async (req, res) => {
                     sessionExported = true;
                     try {
                         await delay(10000);
+                        await credsSaveQueue;
                         const sessionToken = await serializeSessionDirectory(authPath);
                         retrievalRecord.status = 'ready';
                         retrievalRecord.sessionToken = sessionToken;
