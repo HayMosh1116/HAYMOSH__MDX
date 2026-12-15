@@ -6,6 +6,7 @@ const {
 const express = require('express');
 const fs = require('fs').promises;
 const path = require('path');
+const crypto = require('crypto');
 const { serializeSessionDirectory } = require('../mayel/sessionPayload');
 const { acquireAuthSession } = require('../mayel/sessionLimiter');
 let router = express.Router();
@@ -23,6 +24,25 @@ const {
 } = require("@whiskeysockets/baileys");
 
 const sessionDir = path.join(__dirname, "session");
+const sessionExports = new Map();
+const SESSION_EXPORT_TTL_MS = 5 * 60 * 1000;
+
+router.get('/session/:id', (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Pragma', 'no-cache');
+    const record = sessionExports.get(req.params.id);
+    if (!record || record.expiresAt <= Date.now()) {
+        sessionExports.delete(req.params.id);
+        return res.status(410).json({ error: 'Session retrieval expired. Generate a new session.' });
+    }
+    if (record.status === 'pending') return res.status(202).json({ status: 'pending' });
+    if (record.status === 'failed') {
+        sessionExports.delete(req.params.id);
+        return res.status(500).json({ error: 'Session generation failed. Please generate a new session.' });
+    }
+    sessionExports.delete(req.params.id);
+    return res.json({ sessionToken: record.sessionToken });
+});
 
 router.get('/', async (req, res) => {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -33,6 +53,12 @@ router.get('/', async (req, res) => {
     }
     const releaseSlot = acquireAuthSession(req.ip);
     if (!releaseSlot) return res.status(429).json({ error: 'Too many pairing attempts. Wait a few minutes and try again.' });
+    const retrievalId = crypto.randomBytes(24).toString('hex');
+    const retrievalRecord = { status: 'pending', expiresAt: Date.now() + SESSION_EXPORT_TTL_MS };
+    sessionExports.set(retrievalId, retrievalRecord);
+    const retrievalExpiry = setTimeout(() => sessionExports.delete(retrievalId), SESSION_EXPORT_TTL_MS);
+    retrievalExpiry.unref?.();
+
     const id = princeId();
     const authPath = path.join(sessionDir, id);
     let responseSent = false;
@@ -61,6 +87,7 @@ router.get('/', async (req, res) => {
     let reconnectCount = 0;
     let intentionalClose = false;
     let reconnecting = false;
+    let sessionExported = false;
 
     async function PRINCE_PAIR_CODE() {
     const { version } = await fetchLatestBaileysVersion();
@@ -92,44 +119,24 @@ router.get('/', async (req, res) => {
                 const { connection, lastDisconnect } = s;
 
                 if (connection === "open") {
-                    //await Prince.groupAcceptInvite("GbExMqh1hXOFLIJlUyrF8f");
- 
-                    
+                    if (sessionExported) return;
+                    sessionExported = true;
                     try {
+                        // Let Baileys persist the latest credentials before exporting.
                         await delay(10000);
                         const sessionToken = await serializeSessionDirectory(authPath);
-                        await delay(5000); 
-
-                        let sessionSent = false;
-                        let sendAttempts = 0;
-                        const maxSendAttempts = 5;
-                        while (sendAttempts < maxSendAttempts && !sessionSent) {
-                            try {
-                                await Prince.sendMessage(Prince.user.id, { text: sessionToken });
-                                sessionSent = true;
-                            } catch (sendError) {
-                                console.error("Send error:", sendError);
-                                sendAttempts++;
-                                if (sendAttempts < maxSendAttempts) {
-                                    await delay(3000);
-                                }
-                            }
-                        }
-
-                        if (!sessionSent) {
-                            await cleanUpSession();
-                            return;
-                        }
-
-                        await delay(3000);
+                        retrievalRecord.status = 'ready';
+                        retrievalRecord.sessionToken = sessionToken;
+                        await delay(1000);
                         intentionalClose = true;
-                        await Prince.ws.close();
+                        try { await Prince.ws.close(); } catch (_) {}
                     } catch (sessionError) {
-                        console.error("Session processing error:", sessionError);
+                        console.error("Session processing failed:", sessionError?.message || sessionError);
+                        retrievalRecord.status = 'failed';
                     } finally {
                         await cleanUpSession();
                     }
-                    
+
                 } else if (connection === "close" && !intentionalClose) {
                     const closeCode = lastDisconnect?.error?.output?.statusCode;
                     if (closeCode === 401) {
@@ -172,7 +179,7 @@ router.get('/', async (req, res) => {
                 await delay(1500);
                 const code = await Prince.requestPairingCode(num, generateRandomCode());
                 if (!responseSent && !res.headersSent) {
-                    res.json({ code });
+                    res.json({ code, retrievalId });
                     responseSent = true;
                 }
             }
