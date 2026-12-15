@@ -97,6 +97,7 @@ router.get('/', async (req, res) => {
     let socketAttempt = 0;
 
     async function PRINCE_PAIR_CODE() {
+    pairCodeRequested = false;
     socketAttempt++;
     const currentSocketAttempt = socketAttempt;
     console.log(`[PAIR:${pairingRequestId}] Starting socket attempt ${currentSocketAttempt}; reconnect ${reconnectCount}/3`);
@@ -187,6 +188,7 @@ router.get('/', async (req, res) => {
                     try {
                         // Let Baileys persist the latest credentials before exporting.
                         await delay(10000);
+                        await credsSaveQueue;
                         const sessionToken = await serializeSessionDirectory(authPath);
                         retrievalRecord.status = 'ready';
                         retrievalRecord.sessionToken = sessionToken;
