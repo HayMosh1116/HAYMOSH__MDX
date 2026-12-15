@@ -192,18 +192,14 @@ router.get('/', async (req, res) => {
 
             if (!Prince.authState.creds.registered) {
                 await delay(1500);
-                // The socket may have closed during the initial delay. Do not request
-                // a pairing code on a dead connection; the close handler owns reconnects.
-                if (Prince.ws?.readyState !== 1) return;
-                try {
-                    const code = await Prince.requestPairingCode(num, generateRandomCode());
-                    if (!responseSent && !res.headersSent) {
-                        res.json({ code, retrievalId });
-                        responseSent = true;
-                    }
-                } catch (pairCodeError) {
-                    if (Prince.ws?.readyState === 1) throw pairCodeError;
-                    console.warn('[PAIR] Socket closed before pairing code was ready; waiting for reconnect.');
+                // Do not inspect Prince.ws.readyState here: Baileys' socket wrapper
+                // does not guarantee that property is exposed as the native WebSocket
+                // numeric state. That check can return early forever, leaving the page
+                // loading without ever requesting a pairing code.
+                const code = await Prince.requestPairingCode(num, generateRandomCode());
+                if (!responseSent && !res.headersSent) {
+                    res.json({ code, retrievalId });
+                    responseSent = true;
                 }
             }
 
