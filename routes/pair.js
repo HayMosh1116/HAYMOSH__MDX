@@ -219,4 +219,5 @@ router.get('/', async (req, res) => {
     }
 });
 
+router.sessionExports = sessionExports;
 module.exports = router;
