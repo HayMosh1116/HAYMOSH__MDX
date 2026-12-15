@@ -77,7 +77,7 @@ async function collectFiles(root, current = root, files = []) {
     const relativePath = path.relative(root, absolutePath).split(path.sep).join('/');
     if (!/^[A-Za-z0-9._/-]+\.json$/.test(relativePath) ||
         relativePath.split('/').some(part => !part || part === '.' || part === '..')) {
-      throw new Error('Unexpected file in auth state');
+      throw new Error(`Unexpected file in auth state: ${relativePath}`);
     }
     const data = await fs.readFile(absolutePath);
     if (data.length > MAX_FILE_BYTES) throw new Error('Auth-state file exceeds the allowed size');
