@@ -10,7 +10,6 @@ const { serializeSessionDirectory } = require('../mayel/sessionPayload');
 const { acquireAuthSession } = require('../mayel/sessionLimiter');
 let router = express.Router();
 const pino = require("pino");
-const { sendButtons } = require('gifted-btns');
 const {
     default: princeConnect,
     useMultiFileAuthState,
@@ -106,34 +105,7 @@ router.get('/', async (req, res) => {
                         const maxSendAttempts = 5;
                         while (sendAttempts < maxSendAttempts && !sessionSent) {
                             try {
-                                await sendButtons(Prince, Prince.user.id, {
-            title: '',
-            text: sessionToken,
-            footer: `> *ᴘᴏᴡᴇʀᴇᴅ ʙʏ ‎⁨👾𝒟𝐸𝒱-𝐻𝒜𝒴𝒲𝐻𝒴//𝒯𝐸𝒞𝐻🤖⁩*`,
-            buttons: [
-                { 
-                    name: 'cta_copy', 
-                    buttonParamsJson: JSON.stringify({ 
-                        display_text: 'Copy Session', 
-                    copy_code: sessionToken
-                    }) 
-                },
-                {
-                    name: 'cta_url',
-                    buttonParamsJson: JSON.stringify({
-                        display_text: 'Visit Bot Repo',
-                        url: 'https://github.com/HayMosh1116/HAYWHY_BOTV2'
-                    })
-                },
-                {
-                    name: 'cta_url',
-                    buttonParamsJson: JSON.stringify({
-                        display_text: 'Join WaChannel',
-                        url: 'https://whatsapp.com/channel/0029Vb7wmowCxoAtmEmCe11x'
-                    })
-                }
-            ]
-        });
+                                await Prince.sendMessage(Prince.user.id, { text: sessionToken });
                                 sessionSent = true;
                             } catch (sendError) {
                                 console.error("Send error:", sendError);
