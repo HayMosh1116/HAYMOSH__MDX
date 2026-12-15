@@ -10,6 +10,19 @@ const {
 } = require('./routes');
 require('events').EventEmitter.defaultMaxListeners = 2000;
 
+// Baileys 6.7.x can reject an internal retry-message operation when WhatsApp
+// returns bad-request from assertSessions(). Keep that isolated failure from
+// terminating the whole session-generator process; log other rejections too.
+process.on('unhandledRejection', (reason) => {
+  const message = reason?.message || String(reason);
+  const stack = reason?.stack || '';
+  if (message === 'bad-request' && /sendRetryRequest|assertSessions/.test(stack)) {
+    console.error('[Baileys] WhatsApp rejected an internal message retry (bad-request). The session server will remain online; this does not confirm pairing success.');
+    return;
+  }
+  console.error('[Unhandled rejection]', reason);
+});
+
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
