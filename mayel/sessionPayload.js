@@ -93,6 +93,9 @@ async function serializeSessionDirectory(authDirectory) {
   const files = await collectFiles(path.resolve(authDirectory));
   const creds = files.find(file => file.path === 'creds.json');
   if (!creds) throw new Error('Auth state is missing creds.json');
+  if (files.length < 2) {
+    throw new Error('Auth state is missing Signal/app-state key files');
+  }
   const totalBytes = files.reduce((sum, file) => sum + file.data.length, 0);
   if (totalBytes > MAX_TOTAL_BYTES) throw new Error('Auth state exceeds the allowed size');
   const credsValue = JSON.parse(creds.data.toString('utf8'));

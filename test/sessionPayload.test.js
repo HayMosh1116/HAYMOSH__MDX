@@ -49,6 +49,7 @@ test('rejects incomplete auth directories, invalid JSON and symbolic links', asy
   try {
     await assert.rejects(serializeSessionDirectory(root), /missing creds\.json/);
     await fs.writeFile(path.join(root, 'creds.json'), JSON.stringify({ registered: false }));
+    await assert.rejects(serializeSessionDirectory(root), /missing Signal\/app-state key files/);
     await fs.writeFile(path.join(root, 'broken.json'), '{');
     await assert.rejects(serializeSessionDirectory(root), /not valid JSON/);
     await fs.rm(path.join(root, 'broken.json'));

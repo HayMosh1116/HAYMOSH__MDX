@@ -13,7 +13,7 @@
 
 - 🔗 **Pair Code login** — no QR scan needed, enter code in WhatsApp → Linked Devices
 - 📷 **QR Code login** — traditional QR scan
-- 🗜️ **Long session** — full zlib/base64 inline string (works anywhere, no DB needed)
+- 🗜️ **Complete session archive** — full zlib/base64 inline string containing credentials and Signal/app-state keys
 - ⚡ Session data sent directly to your WhatsApp number after authentication
 
 ---
@@ -42,9 +42,9 @@ Set these in your hosting dashboard or `.env` file:
 
 ## Session format and bot integration
 
-New sessions use the versioned `HAYWHY_MDX2!` format. The compressed payload contains the complete Baileys multi-file authentication state: `creds.json` **and** Signal/app-state key files. The matching HAYMOSH bot loader restores these files into its private `mayel/session` directory and preserves the evolving keys on reconnect. Do not use the old example that writes only `creds.json`; that omits required Signal keys.
+New sessions use the versioned `HAYWHY_MDX2!` format. The compressed payload contains the complete Baileys multi-file authentication state: `creds.json` **and** Signal/app-state key files. The generator refuses to create a new token when the key files are absent. The matching HAYMOSH bot loader restores this complete initial snapshot into its private `mayel/session` directory, then its MongoDB persistence layer must preserve evolving keys on reconnect and dyno restart. Do not use the old example that writes only `creds.json`; that omits required Signal keys.
 
-For the HAYMOSH bot, copy the complete generated token into the `SESSION_ID` environment variable. Keep it private like a password: anyone holding it may be able to use the linked WhatsApp session. Do not paste it into source code, issue trackers, logs, or public chats. The bot's session directory is local state and must not be committed.
+For the HAYMOSH bot, copy the complete generated token into the `SESSION_ID` environment variable. It is only the initial bootstrap snapshot; configure the bot's MongoDB persistence variables so later Signal-key changes survive Heroku dyno restarts. Keep the token private like a password: anyone holding it may be able to use the linked WhatsApp session. Do not paste it into source code, issue trackers, logs, or public chats. The bot's session directory is local state and must not be committed.
 
 Older `HAYWHY_MDX!` and `PRINCE-MDX!` single-credentials tokens remain accepted by the bot for migration, but they do not contain Signal keys and may not restore a usable session. Generate a new session for reliable use.
 
